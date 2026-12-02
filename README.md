@@ -107,15 +107,15 @@ CI gate:
 
 ## Verified
 
-- `npm test`: 30 tests. The 15 in `test/advisory-fallback.test.mjs` prove the
+- `npm test`: 31 tests. The 16 in `test/advisory-fallback.test.mjs` prove the
   fallback triggers on an OSV.dev outage (DNS failure, 5xx, non-JSON body),
   never on a bug (HTTP 400), stays visible in every output, fails a CI gate
   when packages went unchecked, and stops loudly when both sources are down;
   six deliberate mutations of the fallback code each fail at least one of
-  them. The original 14 cover CVSS against the FIRST formula, OSV range
+  them. The other 15 cover CVSS against the FIRST formula, OSV range
   matching, nested lockfile resolution, npm workspaces, route competition and
   starvation, exact-cut coverage, scoped overrides (including one package on
-  two major lines, and name@version keys where a name recurs), workspace bumps, zero coverage credit for disconnected packages, `</script>` escaping of attacker-named
+  two major lines, and name@version keys where a name recurs), workspace bumps for every declaring manifest, zero coverage credit for disconnected packages, `</script>` escaping of attacker-named
   packages, and the CLI exit codes.
 - On a real npm workspaces app (agelace, 601 packages, 13 Dependabot alerts),
   v0.1.0 staged nothing because members were never joined to the project;

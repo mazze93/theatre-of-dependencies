@@ -34,7 +34,7 @@ A fallback that needs a token fails in exactly the moment it's needed, and Mazze
 
 - **Live:** `theatre scan` on `fixtures/vulnerable-shop` with an empty cache fell back from OSV.dev (`ENOTFOUND`) to the npm registry and found 30 vulnerable packages; the October OSV snapshot (`theatre demo`) has 31. The difference is three packages: `braces` and `sprintf-js` are only in the OSV snapshot, `follow-redirects` only in the live npm data. Fix versions agree for every other package except where the live npm data is newer than the snapshot (`body-parser`, `qs` 6.7.0, `serialize-javascript`).
 - **Not explained here:** OSV's cached `GHSA-vfj7-8cjw-p6xm` (braces) and `GHSA-hp3w-g68c-fv3c` (sprintf-js) have no npm registry counterpart today. Live OSV.dev couldn't be reached to see whether they were since withdrawn.
-- **Tests:** 30 pass (15 new). Six mutations (hide `fellBack`, fall back over a 4xx, skip the version filter, silence the warning, skip the published-version read, report an outage as clean) each fail at least one test.
+- **Tests:** 30 pass at 4a07f9b (16 new); 31 after merging `main` with #4. Six mutations (hide `fellBack`, fall back over a 4xx, skip the version filter, silence the warning, skip the published-version read, report an outage as clean) each fail at least one test.
 - **Touchstone probes:** OSV answering `querybatch` then failing on `/vulns/{id}` falls back cleanly (held). A scoped package (`@babel/traverse`) resolves its fix against the live registry (held, 7.23.2). A CycloneDX SBOM with a PyPI component passed `--gate open` with exit 0 while the package went unchecked (**did not hold**); fixed so the gate exits 3, re-probed (held).
 
 ## Perimeter (not checked)
