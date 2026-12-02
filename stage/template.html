@@ -504,7 +504,7 @@ S.food.forEach((f) => { cnt[f.label] = (cnt[f.label] || 0) + 1; });
 ['CRITICAL', 'HIGH', 'MODERATE', 'LOW'].forEach((k) => { if (cnt[k]) sevs.append(el('i', `sev-${k}`, `${cnt[k]} ${k.toLowerCase()}`)); });
 castRow('worst', sevs);
 castRow('organism', `γ ${S.gamma} · ${S.converged ? `converged at step ${S.converged}` : `${S.steps} steps`}`);
-castRow('source', 'OSV.dev advisories');
+castRow('source', S.meta.source ? `${S.meta.source} advisories` : 'OSV.dev advisories');
 
 const actsEl = $('b-acts'), actNodes = [];
 S.acts.forEach((a, i) => {

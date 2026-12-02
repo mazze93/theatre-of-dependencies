@@ -82,7 +82,7 @@ export async function performGrowth(terrain, organism, ritual, { rows = 12, dura
   out.write('\n');
 }
 
-export function playbill(terrain, food, organism, ritual, { file, max = 4 } = {}) {
+export function playbill(terrain, food, organism, ritual, { file, max = 4, source = null } = {}) {
   const L = [];
   const W = Math.min(74, (out.columns ?? 80) - 4);
   const rule = c.deep('═'.repeat(W));
@@ -103,11 +103,19 @@ export function playbill(terrain, food, organism, ritual, { file, max = 4 } = {}
     : c.paper('none — the organism has nothing to eat'));
   if (food.length) row('', ['CRITICAL', 'HIGH', 'MODERATE', 'LOW'].filter((s) => counts[s])
     .map((s) => `${c[sevColor[s]]('■')} ${c.soft(`${counts[s]} ${s.toLowerCase()}`)}`).join('  '));
+  // Which advisory source answered. A fallback is printed in coral, every time.
+  if (source) {
+    row('THE SOURCE', source.fellBack
+      ? `${c.coral(`${source.label} — fell back`)} ${c.muted(`(${source.attempts.map((x) => `${x.label} unreachable: ${x.reason}`).join('; ')})`)}`
+      : c.paper(source.label));
+    if (source.uncovered?.length) row('', c.coral(`${source.uncovered.length} package${source.uncovered.length === 1 ? '' : 's'} unchecked: outside ${source.label}'s reach`));
+    if (source.unreadable?.length) row('', c.coral(`${source.unreadable.length} advisory range${source.unreadable.length === 1 ? '' : 's'} or fix lookup${source.unreadable.length === 1 ? '' : 's'} not understood: kept, no fix version`));
+  }
   row('THE ORGANISM', c.paper(`${organism.converged ? `converged in ${organism.converged} steps` : `${organism.steps} steps (not converged)`} · γ ${organism.params.gamma} · ${survivors} of ${terrain.edges.length} tubes survive`));
   L.push('');
 
   if (!food.length) {
-    L.push(`  ${c.gold('THE RITUAL')}  ${c.soft('none needed. OSV knows of no advisory affecting these versions.')}`);
+    L.push(`  ${c.gold('THE RITUAL')}  ${c.soft(`none needed. ${source?.label ?? 'OSV.dev'} knows of no advisory affecting these versions.`)}`);
   } else {
     const n = ritual.acts.length;
     L.push(`  ${c.gold('THE RITUAL', true)} ${c.muted('—')} ${c.paper(`${WORDS[n] ?? n} act${n === 1 ? '' : 's'} close ${Math.round(ritual.coverage * 100)}% of the vulnerable surface`)}`);
