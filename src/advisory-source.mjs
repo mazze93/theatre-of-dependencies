@@ -44,8 +44,14 @@ export function isUnreachable(err) {
 }
 
 // A short reason for the record: the network code when there is one.
+// Only string codes count: AbortSignal.timeout() rejects with a DOMException
+// whose legacy numeric code (23 for TimeoutError, 20 for AbortError) means
+// nothing on a playbill, so those two are named instead.
 export function reasonOf(err) {
-  return err.cause?.code ?? err.code ?? err.message ?? String(err);
+  if (err?.name === 'TimeoutError') return 'timeout';
+  if (err?.name === 'AbortError') return 'aborted';
+  const code = [err?.cause?.code, err?.code].find((c) => typeof c === 'string' && c !== '');
+  return code ?? err?.message ?? String(err);
 }
 
 // Read a JSON body, turning a non-JSON one into BadBody.

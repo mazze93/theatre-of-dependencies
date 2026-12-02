@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { satisfies, rangeToEvents, fixedFor } from '../src/semver.mjs';
-import { AdvisoryChain, AdvisoryOutage, HttpError, isUnreachable } from '../src/advisory-source.mjs';
+import { AdvisoryChain, AdvisoryOutage, HttpError, isUnreachable, reasonOf } from '../src/advisory-source.mjs';
 import { OSV } from '../src/osv.mjs';
 import { NpmAdvisory, toOsvRecord, packumentPath } from '../src/npm-advisory.mjs';
 import { gatherFood } from '../src/feed.mjs';
@@ -337,4 +337,41 @@ test('packument path: a scoped name is escaped as npm does, and a malformed name
     assert.equal(path.indexOf('/', 1), -1, `${name} → ${path} has a second path segment`);
     assert.doesNotMatch(path, /[?#]/, `${name} → ${path} carries a query or fragment`);
   }
+});
+
+test('a timed-out source is recorded as "timeout", not as a DOMException number', async () => {
+  // What AbortSignal.timeout() rejects with: a DOMException whose legacy code is 23.
+  const timedOut = () => new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  assert.equal(timedOut().code, 23);
+  assert.equal(reasonOf(timedOut()), 'timeout');
+  assert.equal(reasonOf(new DOMException('aborted', 'AbortError')), 'aborted');
+  assert.equal(reasonOf(dnsFailure()), 'ENOTFOUND');
+  const fetchImpl = fakeFetch([[OSV_API, () => { throw timedOut(); }], ...npmRoutes()]);
+  const { chain, warnings, dir } = chainWith(fetchImpl);
+  try {
+    await gatherFood(terrain(), chain);
+    assert.deepEqual(chain.report.attempts.map((a) => a.reason), ['timeout']);
+    assert.ok(warnings.some((w) => w.includes('OSV.dev unreachable (timeout)')), warnings.join('\n'));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('packages named like Object.prototype keys are queried, not crashed on', async () => {
+  let sent;
+  const fetchImpl = fakeFetch([
+    [BULK, (url, init) => {
+      sent = JSON.parse(init.body);
+      return json({ constructor: [{ id: 9, url: 'https://github.com/advisories/GHSA-gggg-hhhh-iiii', title: 't',
+        severity: 'low', vulnerable_versions: '<1.0.1' }] });
+    }],
+  ]);
+  const nodes = [
+    { id: 1, name: 'constructor', version: '1.0.0', ecosystem: 'npm' },
+    { id: 2, name: 'toString', version: '2.0.0', ecosystem: 'npm' },
+    { id: 3, name: 'hasOwnProperty', version: '1.0.0', ecosystem: 'npm' },
+  ];
+  const result = await new NpmAdvisory({ fetchImpl, log: () => {} }).lookup(nodes);
+  assert.deepEqual(sent, { constructor: ['1.0.0'], toString: ['2.0.0'], hasOwnProperty: ['1.0.0'] });
+  assert.deepEqual(result.hits.get(1), [{ id: 'GHSA-gggg-hhhh-iiii' }]);
+  assert.deepEqual(result.hits.get(2), []);   // reply has no toString key: the inherited method is not an advisory list
+  assert.deepEqual(result.hits.get(3), []);
 });

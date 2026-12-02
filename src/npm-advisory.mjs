@@ -88,7 +88,9 @@ export class NpmAdvisory {
     const hits = new Map(), records = new Map(), unreadable = [];
     if (!covered.length) return { hits, records, uncovered, unreadable };
 
-    const body = {};
+    // No prototype: "constructor" and "toString" are legal package names, and
+    // on a plain object they'd resolve to inherited functions, not arrays.
+    const body = Object.create(null);
     for (const n of covered) (body[n.name] ??= []).includes(n.version) || body[n.name].push(n.version);
     this.log(`querying the npm registry for ${covered.length} packages`);
     const reply = await this.#post(body);
@@ -100,7 +102,7 @@ export class NpmAdvisory {
     const matched = new Map();   // node → [adv]
     for (const n of covered) {
       const found = [];
-      for (const adv of Array.isArray(reply[n.name]) ? reply[n.name] : []) {
+      for (const adv of Object.hasOwn(reply, n.name) && Array.isArray(reply[n.name]) ? reply[n.name] : []) {
         let inside;
         try { inside = satisfies(n.version, adv.vulnerable_versions); }
         catch (e) {
