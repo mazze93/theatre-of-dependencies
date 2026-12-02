@@ -27,11 +27,12 @@ Theatre asks one advisory source what is wrong with a dependency tree. PR #6 add
 
 > "I was considering n-1 to be the advisories that were withdrawn, which before were part of n reported, and still remain but which should be removed, but nonethless remain"
 
-So the sources once reported *n* advisories. The issuing database withdrew one, and the correct set is now *n−1*. The withdrawn advisory is still served somewhere: a registry, a mirror, a downstream database, a scanner's cache. That leftover is **residue**, and the lacuna map is first a map of residue: which withdrawn advisories are still served, by whom, and for how long after the withdrawal.
+Two readings of "n-1" hold at once, and the map models both (Mazze, 2026-12-02: "both your meaning and mine can be true and modeled"):
 
-The disagreements v0.1.0 led with (an advisory one source lists and another doesn't) stay in the spec as secondary lacunae (§5), because the same comparison finds them.
+- **Over time (residue):** the sources once reported *n* advisories. The issuing database withdrew one, so the correct set is now *n−1*, yet the withdrawn advisory is still served somewhere: a registry, a mirror, a downstream database, a scanner's cache. That leftover is **residue**: which withdrawn advisories are still served, by whom, and for how long after the withdrawal.
+- **Across sources (coverage):** with *n* sources, an advisory listed by at most *n−1* of them for a package they all cover. This was v0.1.0's reading.
 
-*v0.1.0 guessed "n-1" meant "listed by at most n−1 of n sources". The guess was wrong.*
+Residue is the sharper signal (something that should be gone still steers upgrades), so M1 starts there; the coverage comparison runs in the same pass.
 
 ## 2. What was checked for this spec
 
@@ -72,7 +73,7 @@ PR #6's own fallback scan was re-run on the fixture with an empty cache: it fell
 
 ## 5. Gap taxonomy
 
-### Primary: residue (n−1)
+### Residue (n−1 over time)
 
 The **authority** for a withdrawal is the database that issued the advisory: GitHub for a GHSA id, the originating database for an OSV record imported from elsewhere. A **holder** is any place that serves advisories: OSV, npm's bulk endpoint, a mirror, Theatre's own cache.
 
@@ -87,7 +88,7 @@ Each residue lacuna carries `withdrawn_at` from the authority, `last_served_at` 
 
 A grace window applies before R1 opens (§12): propagation takes time, and a holder one hour behind is not residue.
 
-### Secondary: disagreements between live sources
+### Coverage (n−1 of n sources)
 
 | Kind | Meaning | Example |
 |---|---|---|
@@ -168,13 +169,13 @@ Codes 1 and 3 keep their current meaning in Theatre (1 error, which PR #6 also u
 
 ## 10. First prototype milestone (M1)
 
-**Scope:** npm only. Start from the withdrawn side: every npm advisory GitHub lists with `is_withdrawn=true`, then the OSV records marked `withdrawn` in the npm export. For each, ask every holder whether it still serves it. Then run the v0.1.0 comparison on the `vulnerable-shop` fixture's packages for the secondary lacunae.
+**Scope:** npm only. Start from the withdrawn side: every npm advisory GitHub lists with `is_withdrawn=true`, then the OSV records marked `withdrawn` in the npm export. For each, ask every holder whether it still serves it. Then run the v0.1.0 comparison on the `vulnerable-shop` fixture's packages for the coverage lacunae.
 
 **Deliverables:**
 1. `src/parity/` with one reader per source, each returning observations, a withdrawn-side sweep, and the comparator.
 2. `ledger/npm.jsonl` with chain verification on every run.
 3. Probes L1, L3, L6, L9, L12, L13 and L14 as tests in their own file.
-4. A terminal table of open residue, sorted by residue age, then the secondary lacunae.
+4. A terminal table of open residue, sorted by residue age, then the coverage lacunae.
 
 **Done when:** the withdrawn sweep runs to completion with reconciled counts; each withdrawn npm advisory is marked served or not served by each holder, with an empty residue list allowed if that's what the data says; the three §2 cases come out as G1, G1u and no lacuna (with a G4 note); and each of the seven probes fails when its guard is removed.
 
@@ -233,5 +234,5 @@ A hosted live feed; ecosystems beyond npm; NVD, Snyk, Socket, deps.dev; threat-l
 
 ## Changelog
 
-- **0.2.0 (2026-12-02):** "n-1" redefined as residue in Mazze's words. Residue taxonomy R1 to R4 added as primary; v0.1.0's G kinds kept as secondary. Probes L13 to L15. M1 starts from the withdrawn side. v0.1.0 kept unchanged.
+- **0.2.0 (2026-12-02):** "n-1" modeled two ways, per Mazze: residue over time (his definition) and coverage across sources (v0.1.0's). Residue taxonomy R1 to R4 added; v0.1.0's G kinds kept as the coverage lacunae. Probes L13 to L15. M1 starts from the withdrawn side. v0.1.0 kept unchanged.
 - **0.1.0 (2026-12-02):** first draft.
