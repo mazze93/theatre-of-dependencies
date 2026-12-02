@@ -26,6 +26,16 @@ const SOURCE = 'npm registry';
 
 // Pure: one bulk advisory → an OSV-shaped record for package `name`.
 // `published` (the package's version list) lets "<=X" ranges carry a fix.
+// The registry path for a package name. A scoped name keeps its leading @ and
+// has its one slash escaped (@scope%2Fname), the form npm itself requests.
+// Everything else is percent-encoded, so a malformed name read from a lockfile
+// or SBOM (extra slashes, "..", "?" or "#") stays inside its own path segment
+// and can't reach another registry endpoint.
+export function packumentPath(name) {
+  const scoped = name.startsWith('@');
+  return `/${scoped ? '@' : ''}${encodeURIComponent(scoped ? name.slice(1) : name)}`;
+}
+
 export function toOsvRecord(name, adv, published = null) {
   const ghsa = /\/advisories\/(GHSA-[0-9a-z-]+)/i.exec(adv.url ?? '')?.[1];
   const vector = adv.cvss?.vectorString;
@@ -61,7 +71,7 @@ export class NpmAdvisory {
 
   // Published versions of one package, from the abbreviated metadata document.
   async #published(name) {
-    const path = `/${name.replace('/', '%2F')}`;
+    const path = packumentPath(name);
     const res = await this.fetch(`${REGISTRY}${path}`, {
       headers: { accept: 'application/vnd.npm.install-v1+json' }, signal: AbortSignal.timeout(this.timeoutMs),
     });

@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { satisfies, rangeToEvents, fixedFor } from '../src/semver.mjs';
 import { AdvisoryChain, AdvisoryOutage, HttpError, isUnreachable } from '../src/advisory-source.mjs';
 import { OSV } from '../src/osv.mjs';
-import { NpmAdvisory, toOsvRecord } from '../src/npm-advisory.mjs';
+import { NpmAdvisory, toOsvRecord, packumentPath } from '../src/npm-advisory.mjs';
 import { gatherFood } from '../src/feed.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/theatre.mjs', import.meta.url));
@@ -149,7 +149,7 @@ test('OSV.dev answers: the npm registry is never asked', async () => {
     assert.equal(chain.report.answered, 'osv');
     assert.equal(chain.report.fellBack, false);
     assert.deepEqual(warnings, []);
-    assert.ok(!fetchImpl.calls.some((u) => u.startsWith('https://registry.npmjs.org')));
+    assert.ok(!fetchImpl.calls.some((u) => u.startsWith(PACKUMENT)));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -292,7 +292,7 @@ globalThis.fetch = async () => { throw dns(); };`;
 test('CLI: --no-fallback stops on an OSV.dev outage without asking the npm registry', () => {
   const stub = `${STUB_HEAD}
 globalThis.fetch = async (url) => {
-  if (String(url).startsWith('https://registry.npmjs.org')) { process.stderr.write('NPM-CALLED'); }
+  if (String(url).startsWith('https://registry.npmjs.org/')) { process.stderr.write('NPM-CALLED'); }
   throw dns();
 };`;
   const res = runCli(stub, ['--no-fallback']);
@@ -325,4 +325,16 @@ globalThis.fetch = async (url) => {
   assert.match(gated.stderr, /gate: 1 package went unchecked while the npm registry answered/);
   assert.equal(ungated.status, 0, 'without a gate the scan still reports, with the warning');
   assert.match(ungated.stderr, /1 package outside the npm registry's reach went unchecked/);
+});
+
+test('packument path: a scoped name is escaped as npm does, and a malformed name stays in one segment', () => {
+  assert.equal(packumentPath('lodash'), '/lodash');
+  assert.equal(packumentPath('@babel/traverse'), '/@babel%2Ftraverse');
+  // Extra slashes, a parent step, a query or a fragment from a hostile lockfile
+  // must not change which registry endpoint is asked.
+  for (const name of ['@a/b/c', 'x/../-/npm/v1/security/advisories/bulk', 'x?write=true', 'x#y']) {
+    const path = packumentPath(name);
+    assert.equal(path.indexOf('/', 1), -1, `${name} → ${path} has a second path segment`);
+    assert.doesNotMatch(path, /[?#]/, `${name} → ${path} carries a query or fragment`);
+  }
 });

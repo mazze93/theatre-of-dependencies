@@ -107,11 +107,12 @@ CI gate:
 
 ## Verified
 
-- `npm test`: 31 tests. The 16 in `test/advisory-fallback.test.mjs` prove the
+- `npm test`: 32 tests. The 17 in `test/advisory-fallback.test.mjs` prove the
   fallback triggers on an OSV.dev outage (DNS failure, 5xx, non-JSON body),
   never on a bug (HTTP 400), stays visible in every output, fails a CI gate
-  when packages went unchecked, and stops loudly when both sources are down;
-  six deliberate mutations of the fallback code each fail at least one of
+  when packages went unchecked, stops loudly when both sources are down, and
+  keeps a malformed package name from reaching another registry endpoint;
+  seven deliberate mutations of the fallback code each fail at least one of
   them. The other 15 cover CVSS against the FIRST formula, OSV range
   matching, nested lockfile resolution, npm workspaces, route competition and
   starvation, exact-cut coverage, scoped overrides (including one package on
