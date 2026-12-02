@@ -1,6 +1,6 @@
 # Theatre of Dependencies
 
-> `seed` · v0.2.1 · Node ≥ 20 · zero dependencies · MIT
+> `seed` · v0.3.0 · Node ≥ 20 · zero dependencies · MIT
 
 A slime mold reads your dependency graph and stages an **upgrade ritual**: the
 smallest set of direct dependencies to act on, in order, with exactly how much
@@ -22,7 +22,13 @@ theatre stage .                   # …and the animated stage, opened in your br
 2. **Food.** Asks [OSV.dev](https://osv.dev) which installed versions have
    advisories. Each vulnerable package becomes a food source weighted by
    severity: CVSS v3 computed exactly where a vector exists, otherwise the
-   advisory database's label.
+   advisory database's label. If OSV.dev can't be reached, npm packages are
+   checked against the npm registry's bulk advisory endpoint instead (the one
+   `npm audit` uses). The fallback is never quiet: stderr warns (even under
+   `--json`), the playbill prints `THE SOURCE … fell back`, `--json` carries
+   `advisorySource`, and the stage names the source. If neither answers, the
+   scan stops with exit 1 rather than report "nothing found". See
+   `docs/DECISION-002-advisory-fallback.md`.
 3. **The organism.** A multi-commodity form of Tero et al.'s
    *Physarum* model (Science, 2010). Each food source pushes current toward
    your project through every dependency chain that can deliver it. Tubes
@@ -85,6 +91,7 @@ theatre demo             run both on the bundled vulnerable-shop fixture, offlin
   --out <file>        stage file (default theatre-stage.html)
   --no-open           write the stage but don't open it
   --offline           advisory cache only; never touch the network
+  --no-fallback       OSV.dev only; stop instead of asking the npm registry
   --cache <dir>       advisory cache (default ~/.cache/theatre-of-dependencies)
   --no-anim           skip the terminal growth sequence
 ```
@@ -100,7 +107,13 @@ CI gate:
 
 ## Verified
 
-- `npm test`: 15 tests covering CVSS against the FIRST formula, OSV range
+- `npm test`: 34 tests. The 19 in `test/advisory-fallback.test.mjs` prove the
+  fallback triggers on an OSV.dev outage (DNS failure, timeout, 5xx, non-JSON
+  body), never on a bug (HTTP 400), stays visible in every output, fails a CI
+  gate when packages went unchecked, stops loudly when both sources are down,
+  keeps a malformed package name from reaching another registry endpoint, and
+  handles packages named `constructor` or `toString`; nine deliberate mutations of the fallback code each fail at least one of
+  them. The other 15 cover CVSS against the FIRST formula, OSV range
   matching, nested lockfile resolution, npm workspaces, route competition and
   starvation, exact-cut coverage, scoped overrides (including one package on
   two major lines, and name@version keys where a name recurs), workspace bumps for every declaring manifest, zero coverage credit for disconnected packages, `</script>` escaping of attacker-named
@@ -117,8 +130,11 @@ CI gate:
 - **Zero runtime dependencies.** Node built-ins only, so there is no supply
   chain to audit for the auditor.
 - **What leaves the machine:** package names and versions, sent to
-  `api.osv.dev` (Google). Use `--offline` with a warm cache for private
-  projects you don't want to disclose.
+  `api.osv.dev` (Google), and, only when OSV.dev is unreachable, the npm
+  package names and versions to `registry.npmjs.org` (npm, Inc.), plus a
+  metadata read for packages whose advisory gives no fix version. Use
+  `--no-fallback` to keep it to OSV.dev, or `--offline` with a warm cache for
+  private projects you don't want to disclose.
 - **The lockfile is untrusted input.** Cache filenames are hashed, never
   derived from package names. In the stage, data is JSON-escaped against
   `</script>` breakout and rendered with `textContent` only, and the page
@@ -144,6 +160,16 @@ CI gate:
   not read; members are found from the lockfile's own member entries. CycloneDX covers
   other ecosystems for reading the graph, but the `overrides` script is
   npm-only.
+- The npm registry fallback covers npm packages only. Other ecosystems in a
+  CycloneDX SBOM go unchecked while OSV.dev is down; the run says how many,
+  and `--gate` fails (exit 3) rather than pass an incomplete scan.
+- The fallback doesn't use or write the advisory cache, so `--offline` after
+  a fallback run still has only what OSV.dev last returned. `--offline` never
+  falls back.
+- The npm registry's advisories are GitHub-reviewed advisories only; OSV.dev
+  also aggregates other databases, so the two can differ (on the fixture,
+  two OSV.dev advisories cached in October had no npm registry counterpart
+  on 2026-12-02).
 - Severity weighting: the worst advisory counts fully and each further one
   adds a quarter. That's a judgment call, documented in `src/feed.mjs`.
 
@@ -153,8 +179,10 @@ CI gate:
 bin/theatre.mjs        CLI
 src/graph.mjs          lockfile + CycloneDX → terrain
 src/osv.mjs            OSV client + hashed on-disk cache
+src/npm-advisory.mjs   npm registry bulk advisory client (the fallback)
+src/advisory-source.mjs  source chain: outage vs bug, fallback report, AdvisoryOutage
 src/severity.mjs       CVSS v3.x base score, label fallback
-src/semver.mjs         version ordering, fix-line selection
+src/semver.mjs         version ordering, fix-line selection, npm range reading
 src/feed.mjs           advisories → weighted food
 src/physarum.mjs       the organism (multi-commodity Tero model, PCG solver)
 src/ritual.mjs         acts, exact-cut coverage, second opinion, overrides
@@ -164,6 +192,7 @@ stage/template.html    the stage
 fixtures/vulnerable-shop/  2020-era storefront lockfile + OSV snapshot (offline demo); files are
                            named *.fixture.json so scanners don't alert on its deliberate pins
 docs/DECISION.md       why this, not kintsugi (high-signal-engine dogfood)
+docs/DECISION-002-advisory-fallback.md  why the npm registry is the second source
 ```
 
 ---

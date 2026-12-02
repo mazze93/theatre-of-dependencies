@@ -44,3 +44,70 @@ export function fixedFor(version, ranges) {
   }
   return best;
 }
+
+// ── npm range syntax (advisory `vulnerable_versions`) ────────────────────────
+// The npm registry's bulk advisory endpoint states each advisory's reach as an
+// npm range: "<4.17.21", ">=3.7.0 <4.17.19", ">=1.0.0 <1.2.3 || >=2.0.0 <2.0.5".
+// Only the comparator forms advisories actually use are read: <, <=, >, >=, =,
+// a bare version, and "*". Anything else (^, ~, x-ranges, hyphen ranges)
+// throws, so an unreadable range is reported, never guessed at.
+
+const CMP = /^(<=|>=|<|>|=)?v?(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/;
+
+function clauses(range) {
+  const text = String(range ?? '').trim();
+  if (!text) throw new Error('empty range');
+  return text.split('||').map((part) => {
+    const tokens = part.trim().replace(/(<=|>=|<|>|=)\s+/g, '$1').split(/\s+/).filter(Boolean);
+    if (!tokens.length || (tokens.length === 1 && tokens[0] === '*')) return [];
+    return tokens.map((t) => {
+      const m = CMP.exec(t);
+      if (!m) throw new Error(`unsupported range syntax "${t}" in "${text}"`);
+      return { op: m[1] ?? '=', v: m[2] };
+    });
+  });
+}
+
+const TEST = {
+  '<': (c) => c < 0, '<=': (c) => c <= 0, '>': (c) => c > 0, '>=': (c) => c >= 0, '=': (c) => c === 0,
+};
+
+// True when `version` falls inside the npm range. Throws on syntax it can't read.
+export function satisfies(version, range) {
+  return clauses(range).some((cs) => cs.every(({ op, v }) => TEST[op](compare(version, v))));
+}
+
+// The same range as OSV-style SEMVER events, so fixedFor() reads it like any
+// OSV record: an upper "<X" is a fix at X. An upper "<=X" (or an exact "=X")
+// names the last affected version, not the fix. When the package's published
+// versions are known, the fix is the lowest release above X that the range
+// doesn't cover (how npm audit finds one). Without them, or when nothing above
+// X is clean yet, the event stays last_affected: no fix on that line.
+// A lower bound becomes `introduced` (">X" is stored as introduced X;
+// satisfies() is what decides membership).
+export function rangeToEvents(range, published = null) {
+  const events = [];
+  const nextClean = (above) => (published ?? [])
+    .filter((v) => !String(v).includes('-') && compare(v, above) > 0 && !satisfies(v, range))
+    .reduce((m, v) => (m === null || compare(v, m) < 0 ? v : m), null);
+  const close = (last) => {
+    const fix = nextClean(last);
+    events.push(fix ? { fixed: fix } : { last_affected: last });
+  };
+  for (const cs of clauses(range)) {
+    const lower = cs.find((c) => c.op === '>=' || c.op === '>');
+    const upper = cs.find((c) => c.op === '<' || c.op === '<=');
+    const exact = cs.find((c) => c.op === '=');
+    if (exact) { events.push({ introduced: exact.v }); close(exact.v); continue; }
+    events.push({ introduced: lower ? lower.v : '0' });
+    if (upper?.op === '<') events.push({ fixed: upper.v });
+    else if (upper?.op === '<=') close(upper.v);
+  }
+  return events;
+}
+
+// True when the range has a clause whose fix can only be found from the
+// package's published versions ("<=X" or "=X").
+export function needsPublished(range) {
+  return clauses(range).some((cs) => cs.some((c) => c.op === '<=' || c.op === '='));
+}

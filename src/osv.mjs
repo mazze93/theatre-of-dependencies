@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { HttpError, readJson } from './advisory-source.mjs';
 
 const API = 'https://api.osv.dev/v1';
 const BATCH = 1000;          // OSV's documented per-request query limit
@@ -13,8 +14,8 @@ const QUERY_TTL_MS = 24 * 3600 * 1000;
 const h = (s) => createHash('sha256').update(s).digest('hex').slice(0, 32);
 
 export class OSV {
-  constructor({ cacheDir, offline = false, log = () => {} }) {
-    this.dir = cacheDir; this.offline = offline; this.log = log;
+  constructor({ cacheDir, offline = false, log = () => {}, fetchImpl = globalThis.fetch }) {
+    this.dir = cacheDir; this.offline = offline; this.log = log; this.fetch = fetchImpl;
     this.stats = { fetched: 0, cached: 0, missing: 0 };
     mkdirSync(join(cacheDir, 'q'), { recursive: true });
     mkdirSync(join(cacheDir, 'v'), { recursive: true });
@@ -29,18 +30,18 @@ export class OSV {
   #write(kind, key, val) { writeFileSync(join(this.dir, kind, `${h(key)}.json`), JSON.stringify(val)); }
 
   async #post(path, body) {
-    const res = await fetch(`${API}${path}`, {
+    const res = await this.fetch(`${API}${path}`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body), signal: AbortSignal.timeout(30_000),
     });
-    if (!res.ok) throw new Error(`OSV ${path} → HTTP ${res.status}`);
-    return res.json();
+    if (!res.ok) throw new HttpError('OSV.dev', path, res.status);
+    return readJson(res, 'OSV.dev', path);
   }
 
   async #get(path) {
-    const res = await fetch(`${API}${path}`, { signal: AbortSignal.timeout(30_000) });
-    if (!res.ok) throw new Error(`OSV ${path} → HTTP ${res.status}`);
-    return res.json();
+    const res = await this.fetch(`${API}${path}`, { signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new HttpError('OSV.dev', path, res.status);
+    return readJson(res, 'OSV.dev', path);
   }
 
   static queryFor(node) {
@@ -76,6 +77,14 @@ export class OSV {
       }
     }
     return out;
+  }
+
+  // nodes → { hits, records }: the one call feed.mjs makes, same shape for every source.
+  // OSV covers every ecosystem it knows, so nothing comes back uncovered.
+  async lookup(nodes) {
+    const hits = await this.affecting(nodes);
+    const records = await this.records([...hits.values()].flat());
+    return { hits, records, uncovered: [] };
   }
 
   async records(refs) {

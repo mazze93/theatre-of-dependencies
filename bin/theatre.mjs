@@ -10,6 +10,8 @@ import { spawn } from 'node:child_process';
 
 import { loadTerrain } from '../src/graph.mjs';
 import { OSV } from '../src/osv.mjs';
+import { NpmAdvisory } from '../src/npm-advisory.mjs';
+import { AdvisoryChain } from '../src/advisory-source.mjs';
 import { gatherFood } from '../src/feed.mjs';
 import { grow } from '../src/physarum.mjs';
 import { stageRitual, scriptOf, STATES } from '../src/ritual.mjs';
@@ -39,12 +41,18 @@ const HELP = `
     --out <file>        stage file                                            (default theatre-stage.html)
     --no-open           write the stage but don't open it
     --offline           use the advisory cache only; never touch the network
+    --no-fallback       ask OSV.dev only; if it can't be reached, stop instead
+                        of falling back to the npm registry
     --cache <dir>       advisory cache                         (default ~/.cache/theatre-of-dependencies)
     --no-anim           skip the growth sequence
     -v, --version       print the version
     -h, --help          this
 
-  exit codes  0 ok · 1 error · 3 gate failed
+  advisories come from OSV.dev. If OSV.dev can't be reached, npm packages are
+  checked against the npm registry's bulk advisory endpoint instead (the one
+  npm audit uses), and every output says so. If neither answers, theatre stops.
+
+  exit codes  0 ok · 1 error (including: no advisory source reachable) · 3 gate failed
 `;
 
 function fail(msg) { process.stderr.write(`theatre: ${msg}\n`); process.exit(1); }
@@ -57,6 +65,7 @@ try {
       prod: { type: 'boolean' }, 'max-acts': { type: 'string' }, gate: { type: 'string' },
       json: { type: 'boolean' }, write: { type: 'string' }, out: { type: 'string' },
       'no-open': { type: 'boolean' }, offline: { type: 'boolean' }, cache: { type: 'string' },
+      'no-fallback': { type: 'boolean' },
       'no-anim': { type: 'boolean' }, version: { type: 'boolean', short: 'v' }, help: { type: 'boolean', short: 'h' },
     },
   });
@@ -80,12 +89,23 @@ const path = resolve(demo ? join(ROOT, 'fixtures/vulnerable-shop/lockfile.fixtur
 const cacheDir = o.cache ? resolve(o.cache) : demo ? join(ROOT, 'fixtures/vulnerable-shop/.osv-cache') : join(homedir(), '.cache/theatre-of-dependencies');
 const quiet = !!o.json;
 const log = (m) => { if (!quiet) process.stderr.write(`  ${colorOn ? '\x1b[2m' : ''}${m}${colorOn ? '\x1b[0m' : ''}\n`); };
+// A degraded source is never quiet: warnings reach stderr even under --json.
+const warn = (m) => process.stderr.write(`  ${colorOn ? '\x1b[38;2;240;113;120m' : ''}! ${m}${colorOn ? '\x1b[0m' : ''}\n`);
 
 try {
   const terrain = loadTerrain(path);
   const shown = relative(process.cwd(), terrain.file) || terrain.file;
-  const osv = new OSV({ cacheDir, offline: o.offline || demo, log });
-  const food = await gatherFood(terrain, osv, { prod: o.prod });
+  const offline = o.offline || demo;
+  const osv = new OSV({ cacheDir, offline, log });
+  // Offline never touches the network, so it has nothing to fall back to.
+  const sources = [{ name: 'osv', label: 'OSV.dev', client: osv }];
+  if (!offline && !o['no-fallback']) sources.push({ name: 'npm-registry', label: 'the npm registry', client: new NpmAdvisory({ log }) });
+  const chain = new AdvisoryChain(sources, { warn });
+  const food = await gatherFood(terrain, chain, { prod: o.prod });
+  const source = chain.report;
+  const sourceLine = source.fellBack
+    ? `${source.label} (fell back: ${source.attempts.map((a) => `${a.label} unreachable, ${a.reason}`).join('; ')})`
+    : source.label;
   if (osv.stats.missing) log(`${osv.stats.missing} lookups missing from the offline cache — results are incomplete`);
   const organism = grow(terrain, food);
   const ritual = stageRitual(terrain, food, organism, { maxActs });
@@ -95,6 +115,8 @@ try {
       version: VERSION, file: shown, project: terrain.project,
       terrain: { packages: terrain.nodes.length - 1, edges: terrain.edges.length },
       organism: { steps: organism.steps, converged: organism.converged, gamma: organism.params.gamma },
+      advisorySource: { answered: source.answered, fellBack: source.fellBack, attempts: source.attempts,
+        uncovered: source.uncovered, unreadableRanges: source.unreadable },
       state: ritual.state.label, coverage: ritual.coverage, closable: ritual.fixable,
       acts: ritual.acts.map((a) => ({ name: a.name, version: a.version, coverage: a.coverage,
         closes: a.items.map((it) => ({ name: it.name, version: it.version, fixed: it.fixed, alsoVia: it.sharedWith,
@@ -105,7 +127,7 @@ try {
     }, null, 2) + '\n');
   } else {
     if (!o['no-anim'] && food.length) await performGrowth(terrain, organism, ritual);
-    process.stdout.write(playbill(terrain, food, organism, ritual, { file: shown }));
+    process.stdout.write(playbill(terrain, food, organism, ritual, { file: shown, source }));
     process.stdout.write('\n' + scriptBlock(ritual));
   }
 
@@ -118,7 +140,7 @@ try {
     const out = resolve(o.out ?? 'theatre-stage.html');
     mkdirSync(dirname(out), { recursive: true });
     const date = new Date().toISOString().slice(0, 10);
-    writeFileSync(out, renderStage(stageData(terrain, food, organism, ritual, { file: shown, date, version: VERSION })));
+    writeFileSync(out, renderStage(stageData(terrain, food, organism, ritual, { file: shown, date, version: VERSION, source: sourceLine })));
     log(`stage written to ${relative(process.cwd(), out) || out}`);
     if (!o['no-open'] && !quiet) {
       const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'explorer' : 'xdg-open';
@@ -127,11 +149,18 @@ try {
   }
 
   if (o.gate) {
+    // A gate can't pass on a scan that didn't see everything: when the fallback
+    // left packages unchecked (an ecosystem it doesn't cover), the gate fails.
+    if (source.uncovered.length) {
+      warn(`gate: ${source.uncovered.length} package${source.uncovered.length === 1 ? '' : 's'} went unchecked while ${source.label} answered — an incomplete scan can't pass the gate`);
+      process.exit(3);
+    }
     const bar = STATES.findIndex((s) => s.key === o.gate);
     const at = STATES.findIndex((s) => s.key === ritual.state.key);
     if (at >= bar) { log(`gate: ${ritual.state.label} is at or below ${o.gate.toUpperCase()}`); process.exit(3); }
   }
 } catch (e) {
-  if (/fetch failed|ENOTFOUND|ECONNREFUSED|timeout/i.test(String(e.message) + String(e.cause))) fail(`could not reach OSV.dev (${e.cause?.code ?? e.message}). Re-run with --offline to use cached advisories.`);
+  // AdvisoryOutage already names every source and its reason. Anything else is
+  // printed as it is: a non-outage error is a bug, and fallback must not hide it.
   fail(e.message);
 }

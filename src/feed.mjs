@@ -1,14 +1,13 @@
-// Turn OSV advisories into food: one source per vulnerable package, weighted by
-// the severity of what it carries.
+// Turn advisories into food: one source per vulnerable package, weighted by
+// the severity of what it carries. `source` is anything with lookup(nodes) →
+// { hits, records } in OSV's record shape: OSV itself, or the AdvisoryChain.
 
 import { severityOf } from './severity.mjs';
 import { fixedFor, compare } from './semver.mjs';
 
-export async function gatherFood(terrain, osv, { prod = false } = {}) {
+export async function gatherFood(terrain, source, { prod = false } = {}) {
   const candidates = terrain.nodes.filter((n) => n.id !== 0 && !(prod && n.dev));
-  const hits = await osv.affecting(candidates);
-  const refs = [...hits.values()].flat();
-  const records = await osv.records(refs);
+  const { hits, records } = await source.lookup(candidates);
 
   const food = [];
   for (const [nodeId, vulns] of hits) {
