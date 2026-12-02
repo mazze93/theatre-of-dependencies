@@ -1,0 +1,81 @@
+# CI for Theatre of Dependencies.
+# Every job is offline by design: the tests inject fetch, and the demo reads the
+# bundled OSV snapshot. A job that reaches the network is a bug, not a flake.
+# Actions are pinned to full commit SHAs (tag in the trailing comment).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (node ${{ matrix.node }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # package.json engines says node >=20: test the floor and every line above it.
+        os: [ubuntu-latest]
+        node: [20, 22, 24]
+        include:
+          - os: macos-latest   # the machine theatre is mostly run on
+            node: 24
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: syntax check every module
+        run: |
+          set -euo pipefail
+          for f in bin/*.mjs src/*.mjs test/*.mjs; do node --check "$f"; done
+
+      - name: zero runtime dependencies (README promise)
+        run: |
+          node -e '
+            const p = require("./package.json");
+            const deps = Object.keys({ ...p.dependencies, ...p.optionalDependencies, ...p.peerDependencies });
+            if (deps.length) { console.error("runtime dependencies found: " + deps.join(", ")); process.exit(1); }
+            console.log("no runtime dependencies");'
+
+      - name: npm test
+        run: npm test
+
+      - name: demo smoke test (offline, bundled snapshot)
+        run: |
+          set -euo pipefail
+          node bin/theatre.mjs demo --json --no-open --out "$RUNNER_TEMP/stage.html" > "$RUNNER_TEMP/demo.json"
+          node -e '
+            const r = require(process.argv[1]);
+            const fail = (m) => { console.error("demo smoke: " + m); process.exit(1); };
+            if (r.advisorySource && r.advisorySource.fellBack) fail("offline demo must not fall back");
+            if (!Array.isArray(r.acts) || !r.acts.length) fail("no acts staged");
+            if (!(r.coverage > 0)) fail("zero coverage");
+            console.log(`demo: ${r.state}, ${r.acts.length} acts, coverage ${(r.coverage * 100).toFixed(1)}%`);
+          ' "$RUNNER_TEMP/demo.json"
+          test -s "$RUNNER_TEMP/stage.html"
+          grep -q "Content-Security-Policy" "$RUNNER_TEMP/stage.html"
+
+      - name: CLI exit codes
+        run: |
+          set +e
+          node bin/theatre.mjs --version; v=$?
+          node bin/theatre.mjs scan /nonexistent-path-for-ci > /dev/null 2>&1; missing=$?
+          node bin/theatre.mjs demo --json --no-open --out "$RUNNER_TEMP/s.html" --gate half > /dev/null 2>&1; gated=$?
+          set -e
+          echo "version=$v missing=$missing gated=$gated"
+          test "$v" = 0 && test "$missing" = 1 && test "$gated" = 3
