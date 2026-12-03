@@ -1,0 +1,1 @@
+{"follow-redirects":[{"id":1244003,"url":"https://github.com/advisories/GHSA-mrwp-f3q8-3g9p","title":"follow-redirects: Cross-realm sensitiveHeaders arrays are discarded and custom credentials can follow redirects","severity":"high","vulnerable_versions":">=1.16.0 <=1.16.1","cwe":["CWE-201"],"cvss":{"score":5.9,"vectorString":"CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N"}}]}
