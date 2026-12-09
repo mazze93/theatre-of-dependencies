@@ -1,0 +1,3 @@
+            ├ braces                 3.0.3 ✕ no fix           HIGH      1×    under mocha › chokidar
+            ✕ braces 3.0.3                   GHSA-vfj7-8cjw-p6xm  braces vulnerable to stack-exhaustion denial
+            ✕ sprintf-js 1.0.3               GHSA-hp3w-g68c-fv3c  sprintf-js vulnerable to denial of service t
